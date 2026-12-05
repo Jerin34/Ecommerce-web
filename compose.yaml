@@ -1,0 +1,53 @@
+services:
+  backend:
+    build:
+      context: ./Backend
+      dockerfile: Dockerfile
+
+    image: ecommerce-backend:1.0
+
+    env_file:
+      - ./Backend/.env
+
+    restart: unless-stopped
+
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 100
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:5000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile
+
+    image: ecommerce-frontend:1.0
+
+    ports:
+      - "8080:80"
+
+    restart: unless-stopped
+
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 50
+
+    depends_on:
+      backend:
+        condition: service_healthy

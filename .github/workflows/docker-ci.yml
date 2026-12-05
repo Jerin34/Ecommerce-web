@@ -1,0 +1,48 @@
+name: Docker CI
+
+on:
+  push:
+    branches:
+      - master
+
+  pull_request:
+    branches:
+      - master
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Verify Docker installation
+        run: docker --version
+
+      - name: Build backend image
+        run: docker build -t ecommerce-backend:ci ./Backend
+
+      - name: Build frontend image
+        run: docker build -t ecommerce-frontend:ci ./Frontend
+
+      - name: Verify backend non-root user
+        run: |
+          test "$(docker image inspect \
+            --format '{{.Config.User}}' \
+            ecommerce-backend:ci)" = "node"
+
+      - name: Verify frontend configuration
+        run: |
+          docker run --rm \
+            --add-host backend:127.0.0.1 \
+            ecommerce-frontend:ci nginx -t
+
+      - name: List Docker images
+        run: docker images
