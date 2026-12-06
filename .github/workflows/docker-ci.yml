@@ -1,3 +1,4 @@
+
 name: Docker CI-CD
 
 on:
@@ -15,7 +16,8 @@ permissions:
   contents: read
 
 jobs:
-  docker-build:
+
+  backend:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -23,26 +25,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Verify Docker installation
-        run: docker --version
-
       - name: Build backend image
         run: docker build --pull -t ecommerce-backend:ci ./Backend
 
-      - name: Build frontend image
-        run: docker build --pull -t ecommerce-frontend:ci ./Frontend
-
-      - name: Verify backend non-root user
+      - name: Verify non-root user
         run: |
           test "$(docker image inspect \
             --format '{{.Config.User}}' \
             ecommerce-backend:ci)" = "node"
 
-      - name: Verify frontend configuration
+      - name: Test bcrypt
         run: |
-          docker run --rm \
-            --add-host backend:127.0.0.1 \
-            ecommerce-frontend:ci nginx -t
+          docker run --rm ecommerce-backend:ci node -e \
+            "const b = require('bcrypt'); const h = b.hashSync('test',10); if (!b.compareSync('test',h)) process.exit(1)"
+
+      - name: Install Docker Scout
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/docker/scout-cli/main/install.sh -o /tmp/install-scout.sh
+          sh /tmp/install-scout.sh
+
+      - name: Scan backend image
+        run: |
+          docker scout cves \
+            --only-severity critical,high \
+            --exit-code \
+            local://ecommerce-backend:ci
 
       - name: Login to Docker Hub
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
@@ -50,27 +57,6 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Install Docker Scout
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/docker/scout-cli/main/install.sh -o /tmp/install-scout.sh
-          sh /tmp/install-scout.sh
-
-      - name: Scan Docker images
-        run: |
-          status=0
-
-          docker scout cves \
-            --only-severity critical,high \
-            --exit-code \
-            local://ecommerce-backend:ci || status=1
-
-          docker scout cves \
-            --only-severity critical,high \
-            --exit-code \
-            local://ecommerce-frontend:ci || status=1
-
-          exit "$status"
 
       - name: Publish backend image
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
@@ -84,3 +70,32 @@ jobs:
 
           docker push "$IMAGE:$GITHUB_SHA"
           docker push "$IMAGE:latest"
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Build frontend image
+        run: docker build --pull -t ecommerce-frontend:ci ./Frontend
+
+      - name: Verify Nginx configuration
+        run: |
+          docker run --rm \
+            --add-host backend:127.0.0.1 \
+            ecommerce-frontend:ci nginx -t
+
+      - name: Install Docker Scout
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/docker/scout-cli/main/install.sh -o /tmp/install-scout.sh
+          sh /tmp/install-scout.sh
+
+      - name: Scan frontend image
+        run: |
+          docker scout cves \
+            --only-severity critical,high \
+            --exit-code \
+            local://ecommerce-frontend:ci
